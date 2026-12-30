@@ -5,6 +5,7 @@ import renderer, {act} from 'react-test-renderer';
 import App from '../src/app/App';
 
 const STORAGE_KEY = 'TO_DO_LIST_DATA';
+const EMPTY_STATE = 'Nothing to do yet. Add your first task below.';
 
 const renderApp = async () => {
   let app;
@@ -36,7 +37,7 @@ beforeEach(async () => {
 
 it('shows the empty state when nothing is stored', async () => {
   const root = await renderApp();
-  expect(shownTexts(root)).toEqual(['To dos', 0, 'No task added yet!', '+']);
+  expect(shownTexts(root)).toEqual(['To dos', 0, EMPTY_STATE, '+']);
 });
 
 it.each(['not json', '5', 'null', '[null, {"task": 7}]'])(
@@ -44,7 +45,7 @@ it.each(['not json', '5', 'null', '[null, {"task": 7}]'])(
   async stored => {
     await AsyncStorage.setItem(STORAGE_KEY, stored);
     const root = await renderApp();
-    expect(shownTexts(root)).toContain('No task added yet!');
+    expect(shownTexts(root)).toContain(EMPTY_STATE);
     expect(await AsyncStorage.getItem(STORAGE_KEY)).toBe(stored);
   },
 );
@@ -64,28 +65,87 @@ it('adds a trimmed task at the top, saves it and clears the input', async () => 
   expect(root.findByType(TextInput).props.value).toBe('');
 });
 
-it.each(['', '   '])('rejects the blank task "%s"', async blank => {
+it('adds a task with the keyboard return key', async () => {
   const root = await renderApp();
-  await submit(root, blank);
-  expect(Alert.alert).toHaveBeenCalledWith(
-    'Task?',
-    'Please enter a valid task!',
-  );
-  expect(shownTexts(root)).toContain('No task added yet!');
+  const input = () => root.findByType(TextInput);
+  await act(async () => input().props.onChangeText('eggs'));
+  await act(async () => input().props.onSubmitEditing());
+  expect(await storedTasks()).toEqual(['eggs']);
+  expect(input().props.blurOnSubmit).toBe(false);
 });
 
-it('removes only the pressed task, also after an earlier removal', async () => {
-  await AsyncStorage.setItem(
-    STORAGE_KEY,
-    '[{"task":"a"},{"task":"b"},{"task":"c"}]',
-  );
-  const root = await renderApp();
-  const press = async index =>
-    act(async () =>
-      root.findAllByType(TouchableHighlight)[index].props.onPress(),
+it.each(['', '   '])(
+  'rejects the blank task "%s" without a dialog',
+  async blank => {
+    const root = await renderApp();
+    await submit(root, blank);
+    expect(Alert.alert).not.toHaveBeenCalled();
+    expect(shownTexts(root)).toContain(EMPTY_STATE);
+  },
+);
+
+describe('with three stored tasks', () => {
+  let root;
+  const press = async label => {
+    const button = root
+      .findAllByType(TouchableHighlight)
+      .find(candidate => candidate.findByType(Text).props.children === label);
+    await act(async () => button.props.onPress());
+  };
+
+  beforeEach(async () => {
+    jest.useFakeTimers();
+    await AsyncStorage.setItem(
+      STORAGE_KEY,
+      '[{"task":"a"},{"task":"b"},{"task":"c"}]',
     );
-  await press(0);
-  await press(1);
-  expect(shownTexts(root)).toEqual(['To dos', 1, 'b', '+']);
-  expect(await storedTasks()).toEqual(['b']);
+    root = await renderApp();
+  });
+  afterEach(() => jest.useRealTimers());
+
+  it('removes only the pressed task, also after an earlier removal', async () => {
+    await press('a');
+    await press('c');
+    expect(shownTexts(root)).toEqual([
+      'To dos',
+      1,
+      'b',
+      'Task removed',
+      'Undo',
+      '+',
+    ]);
+    expect(await storedTasks()).toEqual(['b']);
+  });
+
+  it('restores a removed task to its position', async () => {
+    await press('b');
+    await press('Undo');
+    expect(shownTexts(root)).toEqual(['To dos', 3, 'a', 'b', 'c', '+']);
+    expect(await storedTasks()).toEqual(['a', 'b', 'c']);
+  });
+
+  it('restores to the same position after a new task is added', async () => {
+    await press('b');
+    await submit(root, 'new');
+    await press('Undo');
+    expect(await storedTasks()).toEqual(['new', 'a', 'b', 'c']);
+  });
+
+  it('withdraws the undo offer after 5 seconds', async () => {
+    await press('b');
+    await act(async () => jest.advanceTimersByTime(5000));
+    expect(shownTexts(root)).toEqual(['To dos', 2, 'a', 'c', '+']);
+    expect(await storedTasks()).toEqual(['a', 'c']);
+  });
+
+  it('offers a retry when a save fails', async () => {
+    AsyncStorage.setItem.mockRejectedValueOnce(new Error('disk full'));
+    jest.spyOn(console, 'warn').mockImplementation(() => {});
+    await press('b');
+    expect(shownTexts(root)).toContain("Couldn't save your tasks.");
+    expect(await storedTasks()).toEqual(['a', 'b', 'c']);
+    await press('Retry');
+    expect(shownTexts(root)).not.toContain("Couldn't save your tasks.");
+    expect(await storedTasks()).toEqual(['a', 'c']);
+  });
 });

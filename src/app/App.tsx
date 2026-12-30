@@ -1,6 +1,7 @@
 import React, {useCallback} from 'react';
 import {
   ActivityIndicator,
+  KeyboardAvoidingView,
   ListRenderItemInfo,
   Platform,
   SafeAreaView,
@@ -19,6 +20,7 @@ import Animated, {
   withSpring,
 } from 'react-native-reanimated';
 import {moderateScale, scale} from 'react-native-size-matters';
+import {NoticeBar} from '../components/NoticeBar';
 import {TaskCard} from '../components/TaskCard';
 import {TaskFooter} from '../components/TaskFooter';
 import {COLORS, FOOTER_HEIGHT, HORIZONTAL_GAP, VERTICAL_GAP} from '../theme';
@@ -30,18 +32,32 @@ const keyExtractor = (entry: Task) => entry.id;
 
 const EmptyList = () => (
   <View style={styles.emptyList}>
-    <Text style={styles.emptyListInfo}>No task added yet!</Text>
+    <Text style={styles.emptyListInfo}>
+      Nothing to do yet. Add your first task below.
+    </Text>
   </View>
 );
 
 const App = () => {
-  const {tasks, addTask, removeTask} = useTasks();
+  const {
+    tasks,
+    addTask,
+    removeTask,
+    canUndoRemove,
+    undoRemove,
+    saveFailed,
+    retrySave,
+  } = useTasks();
 
   const footerVisibility = useSharedValue(1);
+  const lastScrollOffset = useSharedValue(0);
   const onScroll = useAnimatedScrollHandler({
     onScroll: event => {
-      const isNearTop = event.contentOffset.y < FOOTER_HIDE_SCROLL_OFFSET;
-      footerVisibility.value = withSpring(isNearTop ? 1 : 0);
+      const offset = event.contentOffset.y;
+      const isNearTop = offset < FOOTER_HIDE_SCROLL_OFFSET;
+      const isScrollingUp = offset < lastScrollOffset.value;
+      lastScrollOffset.value = offset;
+      footerVisibility.value = withSpring(isNearTop || isScrollingUp ? 1 : 0);
     },
   });
   const footerStyle = useAnimatedStyle(() => ({
@@ -72,24 +88,48 @@ const App = () => {
   return (
     <GestureHandlerRootView style={styles.root}>
       <SafeAreaView style={styles.safeArea}>
-        <View style={styles.container}>
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          style={styles.container}>
           <View style={styles.header}>
             <Text style={styles.title}>To dos</Text>
             <Text style={[styles.title, styles.counter]}>{tasks.length}</Text>
           </View>
 
-          <Animated.FlatList
-            data={tasks}
-            renderItem={renderTask}
-            keyExtractor={keyExtractor}
-            ListEmptyComponent={EmptyList}
-            showsVerticalScrollIndicator={false}
-            onScroll={onScroll}
-            scrollEventThrottle={16}
-          />
+          <View style={styles.list}>
+            <Animated.FlatList
+              data={tasks}
+              renderItem={renderTask}
+              keyExtractor={keyExtractor}
+              ListEmptyComponent={EmptyList}
+              showsVerticalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+              onScroll={onScroll}
+              scrollEventThrottle={16}
+            />
+            {saveFailed ? (
+              <NoticeBar
+                message="Couldn't save your tasks."
+                actionLabel="Retry"
+                onAction={retrySave}
+              />
+            ) : (
+              canUndoRemove && (
+                <NoticeBar
+                  message="Task removed"
+                  actionLabel="Undo"
+                  onAction={undoRemove}
+                />
+              )
+            )}
+          </View>
 
-          <TaskFooter onAdd={addTask} style={footerStyle} />
-        </View>
+          <TaskFooter
+            onAdd={addTask}
+            autoFocus={tasks.length === 0}
+            style={footerStyle}
+          />
+        </KeyboardAvoidingView>
       </SafeAreaView>
     </GestureHandlerRootView>
   );
@@ -114,6 +154,9 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     paddingHorizontal: HORIZONTAL_GAP,
+  },
+  list: {
+    flex: 1,
   },
   header: {
     flexDirection: 'row',
@@ -141,7 +184,6 @@ const styles = StyleSheet.create({
     fontSize: moderateScale(15),
     fontWeight: '500',
     color: COLORS.black,
-    textTransform: 'capitalize',
   },
 });
 

@@ -36,6 +36,8 @@ export const TaskCard = memo(({id, task, onRemove}: Props) => {
           onPress={remove}
           onPressIn={onPressIn}
           onPressOut={onPressOut}
+          accessibilityRole="button"
+          accessibilityHint="Removes this task"
           style={styles.card}
           underlayColor={COLORS.basic600}>
           <View style={styles.row}>

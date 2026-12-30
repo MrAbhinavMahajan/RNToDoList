@@ -1,14 +1,12 @@
 import React, {useRef, useState} from 'react';
 import {
-  Alert,
   Animated,
-  KeyboardAvoidingView,
-  Platform,
   StyleProp,
   StyleSheet,
   Text,
   TextInput,
   TouchableHighlight,
+  View,
   ViewStyle,
 } from 'react-native';
 import Reanimated from 'react-native-reanimated';
@@ -23,16 +21,18 @@ const SHAKE_OFFSETS = {
 
 type Props = {
   onAdd: (task: string) => void;
+  autoFocus: boolean;
   style: StyleProp<ViewStyle>;
 };
 
-export const TaskFooter = ({onAdd, style}: Props) => {
+export const TaskFooter = ({onAdd, autoFocus, style}: Props) => {
   const [draft, setDraft] = useState('');
   const shake = useRef(new Animated.Value(0)).current;
   const {scaleStyle, onPressIn, onPressOut} = usePressScale(0.1);
 
+  const task = draft.trim();
+
   const submit = () => {
-    const task = draft.trim();
     if (task) {
       onAdd(task);
       setDraft('');
@@ -40,7 +40,6 @@ export const TaskFooter = ({onAdd, style}: Props) => {
     }
     shake.setValue(0);
     Animated.spring(shake, {toValue: 3, useNativeDriver: true}).start();
-    Alert.alert('Task?', 'Please enter a valid task!');
   };
 
   const shakeStyle = {
@@ -50,25 +49,28 @@ export const TaskFooter = ({onAdd, style}: Props) => {
   return (
     <Reanimated.View style={[styles.container, style]}>
       <Animated.View style={[styles.inputSlot, shakeStyle]}>
-        <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-          style={styles.inputWrapper}>
+        <View style={styles.inputWrapper}>
           <TextInput
             style={styles.input}
-            placeholder="Write a task?"
+            placeholder="Add a task"
             placeholderTextColor={COLORS.basic600}
-            autoFocus
+            autoFocus={autoFocus}
             value={draft}
             onChangeText={setDraft}
+            onSubmitEditing={submit}
+            returnKeyType="done"
+            blurOnSubmit={false}
           />
-        </KeyboardAvoidingView>
+        </View>
       </Animated.View>
 
-      <Animated.View style={scaleStyle}>
+      <Animated.View style={[scaleStyle, !task && styles.addButtonIdle]}>
         <TouchableHighlight
           onPress={submit}
           onPressIn={onPressIn}
           onPressOut={onPressOut}
+          accessibilityRole="button"
+          accessibilityLabel="Add task"
           style={styles.addButton}
           underlayColor={COLORS.basic500}>
           <Text style={styles.addIcon}>+</Text>
@@ -106,6 +108,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     borderRadius: 1000,
     backgroundColor: COLORS.basic100,
+  },
+  addButtonIdle: {
+    opacity: 0.5,
   },
   addIcon: {
     position: 'absolute',
