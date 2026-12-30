@@ -20,10 +20,12 @@ import Animated, {
   withSpring,
 } from 'react-native-reanimated';
 import {moderateScale, scale} from 'react-native-size-matters';
+import {MessageScreen} from '../components/MessageScreen';
 import {NoticeBar} from '../components/NoticeBar';
 import {TaskCard} from '../components/TaskCard';
 import {TaskFooter} from '../components/TaskFooter';
 import {COLORS, FOOTER_HEIGHT, HORIZONTAL_GAP, VERTICAL_GAP} from '../theme';
+import {ErrorBoundary} from './ErrorBoundary';
 import {Task, useTasks} from './useTasks';
 
 const FOOTER_HIDE_SCROLL_OFFSET = 10;
@@ -38,9 +40,11 @@ const EmptyList = () => (
   </View>
 );
 
-const App = () => {
+const TaskScreen = () => {
   const {
     tasks,
+    loadFailed,
+    retryLoad,
     addTask,
     removeTask,
     canUndoRemove,
@@ -81,6 +85,16 @@ const App = () => {
     [removeTask],
   );
 
+  if (loadFailed) {
+    return (
+      <MessageScreen
+        message="Couldn't load your tasks."
+        actionLabel="Try again"
+        onAction={retryLoad}
+      />
+    );
+  }
+
   if (!tasks) {
     return <ActivityIndicator style={styles.loader} />;
   }
@@ -96,33 +110,30 @@ const App = () => {
             <Text style={[styles.title, styles.counter]}>{tasks.length}</Text>
           </View>
 
-          <View style={styles.list}>
-            <Animated.FlatList
-              data={tasks}
-              renderItem={renderTask}
-              keyExtractor={keyExtractor}
-              ListEmptyComponent={EmptyList}
-              showsVerticalScrollIndicator={false}
-              keyboardShouldPersistTaps="handled"
-              onScroll={onScroll}
-              scrollEventThrottle={16}
+          <Animated.FlatList
+            data={tasks}
+            renderItem={renderTask}
+            keyExtractor={keyExtractor}
+            ListEmptyComponent={EmptyList}
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+            onScroll={onScroll}
+            scrollEventThrottle={16}
+          />
+          {canUndoRemove && (
+            <NoticeBar
+              message="Task removed"
+              actionLabel="Undo"
+              onAction={undoRemove}
             />
-            {saveFailed ? (
-              <NoticeBar
-                message="Couldn't save your tasks."
-                actionLabel="Retry"
-                onAction={retrySave}
-              />
-            ) : (
-              canUndoRemove && (
-                <NoticeBar
-                  message="Task removed"
-                  actionLabel="Undo"
-                  onAction={undoRemove}
-                />
-              )
-            )}
-          </View>
+          )}
+          {saveFailed && (
+            <NoticeBar
+              message="Couldn't save your tasks."
+              actionLabel="Retry"
+              onAction={retrySave}
+            />
+          )}
 
           <TaskFooter
             onAdd={addTask}
@@ -155,9 +166,6 @@ const styles = StyleSheet.create({
     flex: 1,
     paddingHorizontal: HORIZONTAL_GAP,
   },
-  list: {
-    flex: 1,
-  },
   header: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -186,5 +194,12 @@ const styles = StyleSheet.create({
     color: COLORS.black,
   },
 });
+
+const App = () => (
+  <ErrorBoundary>
+    <StatusBar barStyle="light-content" backgroundColor={COLORS.basic900} />
+    <TaskScreen />
+  </ErrorBoundary>
+);
 
 export default App;

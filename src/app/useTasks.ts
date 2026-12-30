@@ -9,11 +9,9 @@ type Action =
   | {type: 'loaded'; tasks: Task[]}
   | {type: 'add'; task: Task}
   | {type: 'remove'; id: string}
-  | {type: 'undoRemove'}
-  | {type: 'forgetRemoved'};
+  | {type: 'undoRemove'};
 
 const STORAGE_KEY = 'TO_DO_LIST_DATA';
-const UNDO_WINDOW_MS = 5000;
 
 let lastId = 0;
 const createId = () => `${Date.now().toString(36)}-${++lastId}`;
@@ -24,17 +22,23 @@ type StoredTask = {id?: string; task: string};
 const isStoredTask = (entry: unknown): entry is StoredTask =>
   typeof (entry as Partial<StoredTask> | null)?.task === 'string';
 
-const parseTasks = (json: string | null): Task[] => {
+/** `isDamaged` is true when a part of the stored text cannot be used. */
+const parseTasks = (json: string): {tasks: Task[]; isDamaged: boolean} => {
+  let stored: unknown;
   try {
-    const stored: unknown = JSON.parse(json ?? 'null');
-    return Array.isArray(stored)
-      ? stored
-          .filter(isStoredTask)
-          .map(({id = createId(), task}) => ({id, task}))
-      : [];
+    stored = JSON.parse(json);
   } catch {
-    return [];
+    stored = null;
   }
+  const entries: unknown[] = Array.isArray(stored) ? stored : [];
+  const tasks = entries
+    .filter(isStoredTask)
+    .map(({id = createId(), task}) => ({id, task}));
+
+  return {
+    tasks,
+    isDamaged: !Array.isArray(stored) || tasks.length !== entries.length,
+  };
 };
 
 const reducer = (state: State, action: Action): State => {
@@ -45,13 +49,7 @@ const reducer = (state: State, action: Action): State => {
     case 'loaded':
       return {tasks: action.tasks, lastRemoved: null};
     case 'add':
-      return {
-        tasks: [action.task, ...tasks],
-        lastRemoved: lastRemoved && {
-          ...lastRemoved,
-          index: lastRemoved.index + 1,
-        },
-      };
+      return {tasks: [action.task, ...tasks], lastRemoved: null};
     case 'remove': {
       const index = tasks.findIndex(entry => entry.id === action.id);
       return index < 0
@@ -72,8 +70,6 @@ const reducer = (state: State, action: Action): State => {
             lastRemoved: null,
           }
         : state;
-    case 'forgetRemoved':
-      return {...state, lastRemoved: null};
   }
 };
 
@@ -83,51 +79,56 @@ export const useTasks = () => {
     tasks: null,
     lastRemoved: null,
   });
+  const [loadFailed, setLoadFailed] = useState(false);
   const [saveFailed, setSaveFailed] = useState(false);
   const storedTasks = useRef<Task[] | null>(null);
+  const writeQueue = useRef(Promise.resolve());
 
-  const save = useCallback(
-    (toSave: Task[]) =>
-      AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(toSave)).then(
+  // Writes run one at a time. Each write takes the newest list.
+  const save = useCallback(() => {
+    writeQueue.current = writeQueue.current
+      .then(() =>
+        AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(storedTasks.current)),
+      )
+      .then(
         () => setSaveFailed(false),
         error => {
           console.warn('Could not save tasks', error);
           setSaveFailed(true);
         },
-      ),
-    [],
-  );
+      );
+  }, []);
+
+  // A failed read or a failed backup blocks the list, so no save can
+  // replace stored tasks that were not read.
+  const load = useCallback(async () => {
+    setLoadFailed(false);
+    try {
+      const json = await AsyncStorage.getItem(STORAGE_KEY);
+      const {tasks: loaded, isDamaged} =
+        json === null ? {tasks: [], isDamaged: false} : parseTasks(json);
+      if (json !== null && isDamaged) {
+        await AsyncStorage.setItem(`${STORAGE_KEY}_BACKUP_${Date.now()}`, json);
+      }
+      storedTasks.current = loaded;
+      dispatch({type: 'loaded', tasks: loaded});
+    } catch (error) {
+      console.warn('Could not load tasks', error);
+      setLoadFailed(true);
+    }
+  }, []);
 
   useEffect(() => {
-    AsyncStorage.getItem(STORAGE_KEY)
-      .then(parseTasks, error => {
-        console.warn('Could not load tasks', error);
-        return [];
-      })
-      .then(loaded => {
-        storedTasks.current = loaded;
-        dispatch({type: 'loaded', tasks: loaded});
-      });
-  }, []);
+    load();
+  }, [load]);
 
   useEffect(() => {
     if (!tasks || tasks === storedTasks.current) {
       return;
     }
     storedTasks.current = tasks;
-    save(tasks);
+    save();
   }, [tasks, save]);
-
-  useEffect(() => {
-    if (!lastRemoved) {
-      return;
-    }
-    const timer = setTimeout(
-      () => dispatch({type: 'forgetRemoved'}),
-      UNDO_WINDOW_MS,
-    );
-    return () => clearTimeout(timer);
-  }, [lastRemoved]);
 
   const addTask = useCallback(
     (task: string) => dispatch({type: 'add', task: {id: createId(), task}}),
@@ -138,15 +139,16 @@ export const useTasks = () => {
     [],
   );
   const undoRemove = useCallback(() => dispatch({type: 'undoRemove'}), []);
-  const retrySave = useCallback(() => tasks && save(tasks), [tasks, save]);
 
   return {
     tasks,
+    loadFailed,
+    retryLoad: load,
     addTask,
     removeTask,
     canUndoRemove: lastRemoved !== null,
     undoRemove,
     saveFailed,
-    retrySave,
+    retrySave: save,
   };
 };

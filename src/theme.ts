@@ -4,6 +4,7 @@ export const COLORS = {
   basic100: '#ffffff',
   basic500: '#c5cee0',
   basic600: '#8f9bb3',
+  basic700: '#2e3a59',
   basic900: '#192038',
   info200: '#c7e2ff',
   info300: '#94cbff',

@@ -1,5 +1,11 @@
-import React from 'react';
-import {StyleSheet, Text, TouchableHighlight, View} from 'react-native';
+import React, {useEffect} from 'react';
+import {
+  AccessibilityInfo,
+  StyleSheet,
+  Text,
+  TouchableHighlight,
+  View,
+} from 'react-native';
 import {moderateScale, scale} from 'react-native-size-matters';
 import {COLORS, HORIZONTAL_GAP, VERTICAL_GAP} from '../theme';
 
@@ -9,30 +15,32 @@ type Props = {
   onAction: () => void;
 };
 
-/** Floats over the bottom of its parent, so it does not move the layout. */
-export const NoticeBar = ({message, actionLabel, onAction}: Props) => (
-  <View style={styles.bar} accessibilityLiveRegion="polite">
-    <Text style={styles.message}>{message}</Text>
-    <TouchableHighlight
-      onPress={onAction}
-      accessibilityRole="button"
-      hitSlop={styles.actionHitSlop}
-      style={styles.action}
-      underlayColor={COLORS.basic600}>
-      <Text style={styles.actionLabel}>{actionLabel}</Text>
-    </TouchableHighlight>
-  </View>
-);
+export const NoticeBar = ({message, actionLabel, onAction}: Props) => {
+  useEffect(() => {
+    AccessibilityInfo.announceForAccessibility(message);
+  }, [message]);
+
+  return (
+    <View style={styles.bar}>
+      <Text style={styles.message}>{message}</Text>
+      <TouchableHighlight
+        onPress={onAction}
+        accessibilityRole="button"
+        hitSlop={styles.actionHitSlop}
+        style={styles.action}
+        underlayColor={COLORS.basic600}>
+        <Text style={styles.actionLabel}>{actionLabel}</Text>
+      </TouchableHighlight>
+    </View>
+  );
+};
 
 const styles = StyleSheet.create({
   bar: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    bottom: 0,
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    marginTop: scale(8),
     paddingVertical: scale(8),
     paddingHorizontal: HORIZONTAL_GAP,
     borderRadius: scale(10),

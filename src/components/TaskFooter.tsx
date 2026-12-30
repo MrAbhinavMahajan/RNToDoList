@@ -1,5 +1,6 @@
 import React, {useRef, useState} from 'react';
 import {
+  AccessibilityInfo,
   Animated,
   StyleProp,
   StyleSheet,
@@ -12,6 +13,7 @@ import {
 import Reanimated from 'react-native-reanimated';
 import {moderateScale, scale} from 'react-native-size-matters';
 import {COLORS, FOOTER_HEIGHT, HORIZONTAL_GAP} from '../theme';
+import {isReduceMotionEnabled} from './motion';
 import {usePressScale} from './usePressScale';
 
 const SHAKE_OFFSETS = {
@@ -38,8 +40,11 @@ export const TaskFooter = ({onAdd, autoFocus, style}: Props) => {
       setDraft('');
       return;
     }
-    shake.setValue(0);
-    Animated.spring(shake, {toValue: 3, useNativeDriver: true}).start();
+    AccessibilityInfo.announceForAccessibility('Enter a task first');
+    if (!isReduceMotionEnabled()) {
+      shake.setValue(0);
+      Animated.spring(shake, {toValue: 3, useNativeDriver: true}).start();
+    }
   };
 
   const shakeStyle = {
@@ -53,7 +58,7 @@ export const TaskFooter = ({onAdd, autoFocus, style}: Props) => {
           <TextInput
             style={styles.input}
             placeholder="Add a task"
-            placeholderTextColor={COLORS.basic600}
+            placeholderTextColor={COLORS.basic700}
             autoFocus={autoFocus}
             value={draft}
             onChangeText={setDraft}
